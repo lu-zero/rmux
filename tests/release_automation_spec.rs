@@ -210,9 +210,9 @@ fn release_line_changelog_records_the_exact_detached_wire_version() {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    assert_eq!(rmux_proto::RMUX_WIRE_VERSION, 8);
+    assert_eq!(rmux_proto::RMUX_WIRE_VERSION, 9);
     assert!(
-        current_release.contains("wire version 5 to wire version 8"),
+        current_release.contains("wire version 8 to wire version 9"),
         "{current_version} changelog must record the current detached wire cut"
     );
     assert!(
@@ -300,7 +300,22 @@ case "$endpoint" in
       "$FAKE_PEELED_TYPE" "$FAKE_PEELED_SHA" "$FAKE_TAG_VERIFIED" "$reason"
     ;;
   */releases/tags/*)
-    if [[ -z ${FAKE_RELEASE_TARGET:-} ]]; then exit 1; fi
+    # Mirror `gh api --include`: status line and headers precede the body, and
+    # an absent Release is an explicit HTTP 404 with gh exit status 1.
+    include=false
+    for argument in "$@"; do
+      if [[ $argument == --include || $argument == -i ]]; then include=true; fi
+    done
+    if [[ -z ${FAKE_RELEASE_TARGET:-} ]]; then
+      if [[ $include == true ]]; then
+        printf 'HTTP/2.0 404 Not Found\r\nContent-Type: application/json\r\n\r\n'
+      fi
+      printf '{"message":"Not Found","status":"404"}\n'
+      exit 1
+    fi
+    if [[ $include == true ]]; then
+      printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n'
+    fi
     printf '{"tag_name":"v0.9.0","target_commitish":"%s"}\n' "$FAKE_RELEASE_TARGET"
     ;;
   *)
@@ -335,6 +350,14 @@ esac
         Some(expected),
     );
     assert!(annotated.status.success(), "{}", stderr(&annotated));
+
+    let absent_release =
+        run_release_ref_fixture(&fake_bin, "tag", tag_object, "commit", expected, true, None);
+    assert!(
+        absent_release.status.success(),
+        "explicit HTTP 404 proves the Release is absent: {}",
+        stderr(&absent_release)
+    );
 
     let unsigned = run_release_ref_fixture(
         &fake_bin, "tag", tag_object, "commit", expected, false, None,
@@ -786,7 +809,13 @@ fn ci_builds_windows_tests_once_and_runs_eighteen_hosted_shards() {
         "shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]",
         "--extract-to \"$env:GITHUB_WORKSPACE\"",
         "--extract-overwrite",
-        "--filterset \"not binary(public_api_extensibility)\"",
+        "--filterset \"$env:RMUX_WINDOWS_SHARD_FILTER\"",
+        "not binary(public_api_extensibility)",
+        "and not binary(candidate_identity_children)",
+        "test(/::bracketed_paste_final_sink(_tests)?::/)",
+        "run: cargo fetch --locked",
+        "./scripts/conpty/candidate-runtime.ps1 -Stage $stage -Target x86_64-pc-windows-msvc",
+        "foreach ($directory in @(\"target/debug\", \"target/debug/deps\")) {",
         "--partition \"slice:${{ matrix.shard }}/18\"",
         "--retries 0",
         "--test-threads num-cpus",
@@ -1008,6 +1037,66 @@ fn xterm_oracle_inputs_and_filter_are_release_policy() {
         ),
         "Windows xterm oracle may silently select zero tests"
     );
+}
+
+#[test]
+fn windows_release_gate_runs_server_lib_tests_under_candidate_identity() {
+    let child =
+        include_str!("../crates/rmux-server/src/test_shell/final_sink/windows_byte_child.rs");
+    assert!(
+        child.contains("std::env::var_os(\"RMUX_IDENTITY_PYTHON\")"),
+        "the Windows final-sink child no longer reads the identity interpreter; revisit this gate"
+    );
+
+    let windows = include_str!("../scripts/release-review-gate-windows.ps1");
+    let step = windows
+        .split_once("Step \"server lib tests\" {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("Windows release gate lost its server lib tests step");
+    assert_eq!(
+        active_powershell_lines(step),
+        [
+            r#"    Run-InCandidateIdentity @("cargo", "test", "-p", "rmux-server", "--lib", "--locked", "--", "--test-threads=1")"#,
+        ],
+        "Windows server lib tests must run under candidate_identity, or final-sink tests fail"
+    );
+
+    assert_eq!(
+        windows.matches("function Run-InCandidateIdentity(").count(),
+        1,
+        "the gate must define Run-InCandidateIdentity exactly once"
+    );
+    let helper = windows
+        .split_once("function Run-InCandidateIdentity([string[]]$Arguments) {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("Windows release gate lost Run-InCandidateIdentity");
+    // candidate_identity refuses the shared target, and every later step needs it back,
+    // even when the identity child fails: the restore belongs to the finally of that call.
+    assert_eq!(
+        active_powershell_lines(helper),
+        [
+            "    $sharedTargetDir = $env:CARGO_TARGET_DIR",
+            "    Remove-Item Env:CARGO_TARGET_DIR",
+            "    try {",
+            r#"        Run-PythonScript "scripts\candidate_identity.py" (@("with", "--") + $Arguments)"#,
+            "    } finally {",
+            "        $env:CARGO_TARGET_DIR = $sharedTargetDir",
+            "    }",
+        ],
+        "Run-InCandidateIdentity must clear the shared target, enter candidate_identity and restore the target in finally"
+    );
+}
+
+/// Lines PowerShell executes in a script block body: blank and `#` comment lines removed.
+fn active_powershell_lines(body: &str) -> Vec<&str> {
+    body.lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !line.is_empty() && !line.starts_with('#')
+        })
+        .collect()
 }
 
 #[test]
@@ -2338,6 +2427,34 @@ fn glibc_floor_helper_selects_newest_imported_symbol() {
 }
 
 #[test]
+#[cfg(unix)]
+fn glibc_floor_helper_parses_untranslated_readelf_under_a_translated_locale() {
+    // binutils translates readelf labels through gettext ("Name:" becomes
+    // "Nom:" under fr_FR), so the helper must read readelf in the C locale.
+    let root = temp_dir("glibc-floor-locale");
+    let fake_readelf = root.join("readelf");
+    let binary = root.join("binary");
+    fs::write(&binary, b"elf").expect("write binary fixture");
+    fs::write(
+        &fake_readelf,
+        "#!/bin/sh\nif [ \"${LC_ALL:-}\" = C ]; then label=Name; else label=Nom; fi\necho \"  0x0010:   $label: GLIBC_2.28  Flags: none  Version: 2\"\n",
+    )
+    .expect("write fake readelf");
+    make_executable(&fake_readelf);
+    let output = Command::new(repo_root().join("scripts/glibc-symbol-floor.sh"))
+        .arg(&binary)
+        .env("READELF", &fake_readelf)
+        .env("LC_ALL", "fr_FR.UTF-8")
+        .env("LANG", "fr_FR.UTF-8")
+        .current_dir(repo_root())
+        .output()
+        .expect("run glibc floor helper");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output).trim(), "2.28");
+    fs::remove_dir_all(root).expect("remove temp directory");
+}
+
+#[test]
 fn rss_fd_detector_uses_proc_identity_not_ps_awk_text_matching() {
     let script = include_str!("../scripts/smoke-rss-fd-drift-unix.sh");
     assert!(script.contains("/proc/$pid/exe"));
@@ -2827,10 +2944,17 @@ fn linux_repository_history_is_authenticated_before_retention() {
     let rpm = tools.join("rpm");
     fs::write(
         &rpm,
-        "#!/bin/sh\nset -eu\n[ \"$1\" = -qp ]\nfor package do :; done\ncase \" $* \" in *0.7.0*) version=0.7.0 ;; *0.8.0*) version=0.8.0 ;; *) exit 93 ;; esac\ncase \" $* \" in *i686*) architecture=i686 ;; *) architecture=x86_64 ;; esac\ncase \" $* \" in\n  *SHA256HEADER*)\n    normalized=$(sed 's/^signature://' \"$package\")\n    digest=$(printf '%s' \"$normalized\" | sha256sum | cut -d' ' -f1)\n    printf 'rmux\\n%s\\n1\\n%s\\n%s\\n%s\\n' \"$version\" \"$architecture\" \"$digest\" \"$digest\"\n    ;;\n  *) printf 'rmux\\n%s\\n%s\\n' \"$version\" \"$architecture\" ;;\nesac\n",
+        "#!/bin/sh\nset -eu\n[ \"$1\" = -qp ]\nfor package do :; done\ncase \" $* \" in *0.7.0*) version=0.7.0 ;; *0.8.0*) version=0.8.0 ;; *) exit 93 ;; esac\ncase \" $* \" in *i686*) architecture=i686 ;; *) architecture=x86_64 ;; esac\ncase \" $* \" in\n  *SHA256HEADER*)\n    normalized=$(sed 's/^signature://' \"$package\")\n    digest=$(printf '%s' \"$normalized\" | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')\n    printf 'rmux\\n%s\\n1\\n%s\\n%s\\n%s\\n' \"$version\" \"$architecture\" \"$digest\" \"$digest\"\n    ;;\n  *) printf 'rmux\\n%s\\n%s\\n' \"$version\" \"$architecture\" ;;\nesac\n",
     )
     .expect("write fake rpm");
     make_executable(&rpm);
+
+    // The supported macOS release PATH can omit sha256sum. Reproduce that
+    // dependency boundary even on hosts that provide a checksum executable.
+    let unavailable_checksum = tools.join("sha256sum");
+    fs::write(&unavailable_checksum, "#!/bin/sh\nexit 127\n")
+        .expect("write unavailable checksum fixture");
+    make_executable(&unavailable_checksum);
 
     let path = format!(
         "{}:{}",

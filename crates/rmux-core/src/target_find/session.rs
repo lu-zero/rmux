@@ -1,13 +1,13 @@
 use rmux_proto::{RmuxError, SessionName};
 
-use crate::{Pane, SessionId, SessionStore, Window};
+use crate::{Pane, SessionId, Window};
 
 use super::matching::{
     parse_prefixed_id, target_not_found, unique_match, MatchMode, ResolvedParts,
 };
 use super::TargetFindFlags;
 
-impl SessionStore {
+impl super::storage::TargetStore<'_> {
     pub(super) fn resolve_session_part(
         &self,
         value: &str,

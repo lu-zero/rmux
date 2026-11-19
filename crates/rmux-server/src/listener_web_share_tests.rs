@@ -176,8 +176,8 @@ async fn list_web_shares(handler: &RequestHandler) -> Vec<rmux_proto::WebShareSu
 
 async fn create_session(handler: &RequestHandler, name: &str) -> SessionName {
     let session_name = SessionName::new(name).expect("valid session name");
-    assert!(matches!(
-        handler
+    crate::session_fixture::assert_new_session(
+        &handler
             .handle(Request::NewSession(NewSessionRequest {
                 session_name: session_name.clone(),
                 detached: true,
@@ -185,8 +185,7 @@ async fn create_session(handler: &RequestHandler, name: &str) -> SessionName {
                 environment: None,
             }))
             .await,
-        Response::NewSession(_)
-    ));
+    );
     session_name
 }
 

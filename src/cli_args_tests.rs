@@ -7,6 +7,78 @@ use std::path::PathBuf;
 const FROZEN_TMUX_REFERENCE: &str = "tests/reference/tmux_compat/frozen_reference.yaml";
 const ERROR_EXIT_MATRIX: &str = "tests/reference/tmux_compat/error_exit_matrix.yaml";
 
+#[test]
+fn long_option_values_stay_opaque_in_all_schema_projections() {
+    use super::schema::CommandSpec;
+
+    let completion = super::completion_command();
+    for (name, flags, id) in [
+        ("pane-snapshot", &["-t", "--target"][..], "target"),
+        (
+            "web-share",
+            &["--frontend-url", "--web-frontend"][..],
+            "frontend_url",
+        ),
+    ] {
+        for flag in flags {
+            for value in ["-tfoo", "-ltfoo", "--help"] {
+                for attached in [false, true] {
+                    if attached && !flag.starts_with("--") {
+                        continue;
+                    }
+                    let arguments = if attached {
+                        vec![format!("{flag}={value}")]
+                    } else {
+                        vec![(*flag).to_owned(), value.to_owned()]
+                    };
+                    for projection in [
+                        super::schema::command_help(name).unwrap(),
+                        completion.find_subcommand(name).unwrap().clone(),
+                    ] {
+                        let matches = projection.try_get_matches_from(&arguments).unwrap();
+                        assert_eq!(matches.get_raw(id).unwrap().next().unwrap(), value);
+                    }
+                    let typed = match name {
+                        "pane-snapshot" => {
+                            super::schema::PaneSnapshot::parse(arguments.clone(), String::new())
+                                .map(super::Command::PaneSnapshot)
+                        }
+                        _ => super::schema::WebShare::parse(arguments.clone(), String::new())
+                            .map(super::Command::WebShare),
+                    };
+                    let argv = ["rmux".to_owned(), name.to_owned()]
+                        .into_iter()
+                        .chain(arguments.iter().cloned())
+                        .collect::<Vec<_>>();
+                    let group = super::RuntimeCommandGroup::Canonical(
+                        std::iter::once(name.to_owned())
+                            .chain(arguments.iter().cloned())
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    );
+                    for result in [
+                        typed,
+                        parse(argv.clone()).map(|cli| cli.command.unwrap()),
+                        super::parse_with_runtime_command_groups(argv, &[group])
+                            .map(|cli| cli.command.unwrap()),
+                    ] {
+                        let command =
+                            result.unwrap_or_else(|error| panic!("{name} {arguments:?}: {error}"));
+                        let actual = match command {
+                            super::Command::PaneSnapshot(args) => {
+                                args.target.unwrap().raw().to_owned()
+                            }
+                            super::Command::WebShare(args) => args.frontend_url.unwrap(),
+                            _ => panic!("unexpected command"),
+                        };
+                        assert_eq!(actual, value, "{name} {arguments:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn parse_args(args: &[&str]) -> Result<super::Cli, clap::Error> {
     let mut full_args = vec!["rmux"];
     full_args.extend_from_slice(args);
@@ -319,5 +391,22 @@ mod scripting_and_buffers;
 #[path = "cli_args_tests/options_and_scopes.rs"]
 mod options_and_scopes;
 
+#[path = "cli_args_tests/fmp1.rs"]
+mod fmp1;
 #[path = "cli_args_tests/server_lifecycle.rs"]
 mod server_lifecycle;
+
+#[path = "cli_args_tests/delegate_help.rs"]
+mod delegate_help;
+
+#[path = "cli_args_tests/delegate_neighbors.rs"]
+mod delegate_neighbors;
+
+#[path = "cli_args_tests/resize_value_ownership.rs"]
+mod resize_value_ownership;
+
+#[path = "cli_args_tests/resize_value_boundaries.rs"]
+mod resize_value_boundaries;
+
+#[path = "cli_args_tests/option_value_ownership.rs"]
+mod option_value_ownership;

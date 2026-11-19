@@ -41,7 +41,18 @@ fn legacy_single_string_still_uses_shell_mode() {
 
 #[test]
 fn session_name_rejects_empty_values() {
-    assert_eq!(SessionName::new(""), Err(RmuxError::EmptySessionName));
+    assert_eq!(SessionName::new(""), Err(crate::SessionNameError));
+}
+
+#[test]
+fn target_validation_normalizes_each_session_boundary_once() {
+    for raw in ["a\\n.b", "a\\n.b:2", "a\\n.b:2.3"] {
+        let target = Target::parse(raw).unwrap();
+        assert_eq!(target.session_name().as_str(), "a\\\\n_b");
+        let canonical = serde_json::to_string(&target).unwrap();
+        let decoded: Target = serde_json::from_str(&canonical).unwrap();
+        assert_eq!(decoded, target);
+    }
 }
 
 #[test]

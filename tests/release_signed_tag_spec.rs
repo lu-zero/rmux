@@ -79,6 +79,8 @@ fn activated_fixture(label: &str) -> Fixture {
     fs::create_dir_all(&policy_dir).expect("create fixture policy");
 
     for name in [
+        "candidate_route.py",
+        "notice_assets.py",
         "release_evidence.py",
         "release_tag_policy.py",
         "release-tag-message.py",
@@ -194,6 +196,18 @@ fn identity_arguments(source_sha: &str) -> Vec<String> {
     .into_iter()
     .flat_map(|(key, value)| [key.to_owned(), value.to_owned()])
     .collect()
+}
+
+#[test]
+#[cfg(unix)]
+fn signed_tag_proof_imports_in_isolated_fixture() {
+    let fixture = activated_fixture("proof-import");
+    let imported = run(Command::new("python3")
+        .args(["-I", "-c"])
+        .arg("import runpy, sys; sys.path.insert(0, sys.argv[1]); import release_evidence; runpy.run_path(sys.argv[2], run_name='signed_tag_proof')")
+        .arg(&fixture.scripts)
+        .arg(fixture.scripts.join("signed-tag-proof.py")));
+    assert!(imported.status.success(), "{}", stderr(&imported));
 }
 
 #[test]

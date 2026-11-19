@@ -63,6 +63,13 @@ fn resolve_shell_startup_path_impl() -> std::path::PathBuf {
 }
 
 pub(super) fn usable_shell_path(path: &Path) -> bool {
+    usable_shell_path_with_current_executable(path, std::env::current_exe().ok().as_deref())
+}
+
+pub(super) fn usable_shell_path_with_current_executable(
+    path: &Path,
+    current: Option<&Path>,
+) -> bool {
     if !path.is_absolute() {
         return false;
     }
@@ -74,9 +81,7 @@ pub(super) fn usable_shell_path(path: &Path) -> bool {
         return false;
     }
 
-    !std::env::current_exe()
-        .ok()
-        .is_some_and(|current| same_file_identity_for_paths(path, &current))
+    !current.is_some_and(|current| same_file_identity_for_paths(path, current))
 }
 
 pub(super) fn same_file_identity_for_paths(left: &Path, right: &Path) -> bool {

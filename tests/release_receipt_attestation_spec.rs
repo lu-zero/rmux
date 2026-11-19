@@ -135,13 +135,17 @@ mod unix {
     }
 
     fn sha256(path: &Path) -> String {
-        let output = Command::new("sha256sum")
+        let output = Command::new("python3")
+            .args([
+                "-c",
+                "import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())",
+            ])
             .arg(path)
             .output()
-            .expect("sha256sum");
+            .unwrap_or_else(|error| panic!("hash receipt fixture {}: {error}", path.display()));
         assert!(output.status.success());
         String::from_utf8(output.stdout)
-            .expect("sha256 output")
+            .expect("SHA-256 output")
             .split_whitespace()
             .next()
             .expect("sha256 digest")

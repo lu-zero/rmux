@@ -7,8 +7,8 @@ use super::mode_tree_model::{
 };
 use super::mode_tree_preview::{
     preview_horizontal_offset, preview_lines_for_screen, preview_vertical_offset,
-    render_preview_segment_row, render_tree_columns_preview, tree_preview_layout,
-    tree_window_preview_label, PreviewColumn,
+    render_preview_segment_row, render_tree_columns_preview, tree_preview_layout, PreviewColumn,
+    PreviewLabel,
 };
 use super::mode_tree_render::{mode_tree_list_rows, render_mode_tree_overlay, render_visible_item};
 use super::mode_tree_selection::{
@@ -98,6 +98,9 @@ mod parse_and_tag;
 
 #[path = "tests/render_items.rs"]
 mod render_items;
+
+#[path = "tests/hash_render.rs"]
+mod hash_render;
 
 #[path = "tests/selection_scroll.rs"]
 mod selection_scroll;

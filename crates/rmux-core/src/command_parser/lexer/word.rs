@@ -4,6 +4,7 @@ use crate::command_parser::{is_parse_time_assignment, CommandParseError};
 impl<'a> Lexer<'a> {
     pub(super) fn read_token(&mut self, ch: char) -> Result<String, CommandParseError> {
         let mut buffer = String::new();
+        let mut literal_windows_paths = true;
         let mut state = QuoteState::None;
         let mut last = QuoteState::Start;
         let mut current = Some(ch);
@@ -46,14 +47,15 @@ impl<'a> Lexer<'a> {
 
             if ch == '\\' && state != QuoteState::SingleQuotes {
                 #[cfg(windows)]
-                if can_start_windows_path_prefix(&buffer)
+                if literal_windows_paths
+                    && can_start_windows_path_prefix(&buffer)
                     && self.read_windows_path_prefix(&mut buffer)
                 {
                     last = state;
                     current = self.get_char();
                     continue;
                 }
-                self.read_escape(&mut buffer)?;
+                self.read_escape(&mut buffer, &mut literal_windows_paths)?;
                 last = state;
                 current = self.get_char();
                 continue;
@@ -213,16 +215,31 @@ impl<'a> Lexer<'a> {
         None
     }
 
-    fn read_escape(&mut self, buffer: &mut String) -> Result<(), CommandParseError> {
+    fn read_escape(
+        &mut self,
+        buffer: &mut String,
+        _literal_windows_paths: &mut bool,
+    ) -> Result<(), CommandParseError> {
         let Some(ch) = self.get_char() else {
             return Err(CommandParseError::new(self.line, "invalid escape"));
         };
 
         #[cfg(windows)]
-        if is_windows_path_escape_context(buffer) && !matches!(ch, '\\' | '\'' | '"') {
-            buffer.push('\\');
-            buffer.push(ch);
-            return Ok(());
+        {
+            // A leading numeric escape explicitly selects escaped text. Do not
+            // infer native path syntax again from its decoded characters: a
+            // canonical argument may contain both slashes and control bytes.
+            if buffer.is_empty() && matches!(ch, '0'..='3' | 'u' | 'U') {
+                *_literal_windows_paths = false;
+            }
+            if *_literal_windows_paths
+                && is_windows_path_escape_context(buffer)
+                && !matches!(ch, '\\' | '\'' | '"')
+            {
+                buffer.push('\\');
+                buffer.push(ch);
+                return Ok(());
+            }
         }
 
         if matches!(ch, '4'..='7') {

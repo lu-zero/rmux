@@ -20,16 +20,18 @@ fn claude_launcher_prepends_private_tmux_shim_and_routes_args() -> Result<(), Bo
     let output_path = root.join("claude-output.txt");
     write_fake_claude(&bin.join("claude"))?;
 
-    let status = Command::new(env!("CARGO_BIN_EXE_rmux"))
-        .arg("claude")
-        .arg("--dangerously-skip-permissions")
-        .arg("--teammate-mode")
-        .arg("in-process")
-        .env("HOME", &home)
-        .env("PATH", &bin)
-        .env("RMUX_CLAUDE_DIRECT", "1")
-        .env("RMUX_CLAUDE_TEST_OUT", &output_path)
-        .status()?;
+    let status = Command::new(rmux_os::build_identity::cargo_binary(env!(
+        "CARGO_BIN_EXE_rmux"
+    )))
+    .arg("claude")
+    .arg("--dangerously-skip-permissions")
+    .arg("--teammate-mode")
+    .arg("in-process")
+    .env("HOME", &home)
+    .env("PATH", &bin)
+    .env("RMUX_CLAUDE_DIRECT", "1")
+    .env("RMUX_CLAUDE_TEST_OUT", &output_path)
+    .status()?;
     assert!(status.success(), "rmux claude exited with {status}");
 
     let output = fs::read_to_string(&output_path)?;
@@ -75,15 +77,17 @@ fn claude_launcher_honors_disable_tmux_shim_env() -> Result<(), Box<dyn Error>> 
     write_fake_claude(&bin.join("claude"))?;
     write_fake_tmux(&bin.join("tmux"), "external tmux 9.9")?;
 
-    let status = Command::new(env!("CARGO_BIN_EXE_rmux"))
-        .arg("claude")
-        .arg("--probe")
-        .env("HOME", &home)
-        .env("PATH", &bin)
-        .env("RMUX_CLAUDE_DIRECT", "1")
-        .env("RMUX_DISABLE_TMUX_SHIM", "1")
-        .env("RMUX_CLAUDE_TEST_OUT", &output_path)
-        .status()?;
+    let status = Command::new(rmux_os::build_identity::cargo_binary(env!(
+        "CARGO_BIN_EXE_rmux"
+    )))
+    .arg("claude")
+    .arg("--probe")
+    .env("HOME", &home)
+    .env("PATH", &bin)
+    .env("RMUX_CLAUDE_DIRECT", "1")
+    .env("RMUX_DISABLE_TMUX_SHIM", "1")
+    .env("RMUX_CLAUDE_TEST_OUT", &output_path)
+    .status()?;
     assert!(status.success(), "rmux claude exited with {status}");
 
     let output = fs::read_to_string(&output_path)?;

@@ -15,8 +15,8 @@ async fn create_attached_session(
     name: &str,
 ) -> mpsc::UnboundedReceiver<AttachControl> {
     let session_name = session_name(name);
-    assert!(matches!(
-        handler
+    crate::session_fixture::assert_new_session(
+        &handler
             .handle(Request::NewSession(NewSessionRequest {
                 session_name: session_name.clone(),
                 detached: true,
@@ -24,8 +24,7 @@ async fn create_attached_session(
                 environment: None,
             }))
             .await,
-        Response::NewSession(_)
-    ));
+    );
 
     let (control_tx, control_rx) = mpsc::unbounded_channel();
     handler
@@ -360,8 +359,8 @@ async fn confirm_before_accepts_enter_with_default_yes_and_skips_on_decline() {
 #[tokio::test]
 async fn prompt_commands_return_tmux_style_errors_for_unknown_target_clients() {
     let handler = RequestHandler::new();
-    assert!(matches!(
-        handler
+    crate::session_fixture::assert_new_session(
+        &handler
             .handle(Request::NewSession(NewSessionRequest {
                 session_name: session_name("alpha"),
                 detached: true,
@@ -369,8 +368,7 @@ async fn prompt_commands_return_tmux_style_errors_for_unknown_target_clients() {
                 environment: None,
             }))
             .await,
-        Response::NewSession(_)
-    ));
+    );
 
     let prompt_error = handler
         .execute_parsed_commands_for_test(

@@ -143,6 +143,21 @@ fn release_contract_validator_stays_bounded() {
 
 #[test]
 #[cfg(unix)]
+fn release_policy_committed_root_covers_workflow_dependencies() {
+    let output = run(
+        Path::new("python3"),
+        &["tests/release_policy_reachability_spec.py"],
+    );
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn release_contracts_validate_offline() {
     let output = run(
         &repo_root().join("scripts/release/validate-contracts.py"),

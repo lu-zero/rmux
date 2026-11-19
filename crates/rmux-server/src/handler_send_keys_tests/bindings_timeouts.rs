@@ -13,7 +13,7 @@ async fn send_prefix_reports_the_configured_prefix_key() {
             environment: None,
         }))
         .await;
-    assert!(matches!(created, Response::NewSession(_)));
+    crate::session_fixture::assert_new_session(&created);
 
     let response = handler
         .handle(Request::SendPrefix(SendPrefixRequest {
@@ -283,7 +283,7 @@ async fn repeating_non_repeat_lookup_restarts_in_the_default_table() {
             environment: None,
         }))
         .await;
-    assert!(matches!(created, Response::NewSession(_)));
+    crate::session_fixture::assert_new_session(&created);
 
     let (control_tx, _control_rx) = mpsc::unbounded_channel();
     let _attach_id = handler
@@ -384,7 +384,7 @@ async fn prefix_timeout_clears_the_prefix_table_without_waiting_for_the_next_key
             environment: None,
         }))
         .await;
-    assert!(matches!(created, Response::NewSession(_)));
+    crate::session_fixture::assert_new_session(&created);
 
     let configured = handler
         .handle(Request::SetOption(SetOptionRequest {
@@ -456,7 +456,7 @@ async fn repeat_timeout_clears_custom_key_tables_without_waiting_for_the_next_ke
             environment: None,
         }))
         .await;
-    assert!(matches!(created, Response::NewSession(_)));
+    crate::session_fixture::assert_new_session(&created);
 
     let configured = handler
         .handle(Request::SetOption(SetOptionRequest {

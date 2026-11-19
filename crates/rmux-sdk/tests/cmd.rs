@@ -6,7 +6,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rmux_sdk::bootstrap::discovery::SDK_DAEMON_BINARY_ENV;
 use rmux_sdk::{Rmux, RmuxError};
 
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -17,7 +16,7 @@ async fn cmd_injects_resolved_unix_endpoint_and_preserves_process_output() {
     let root = TestRoot::new("sdk-cmd");
     let fake_rmux = root.path().join("fake-rmux.sh");
     write_fake_rmux(&fake_rmux);
-    let _binary = EnvGuard::set(SDK_DAEMON_BINARY_ENV, fake_rmux.as_os_str());
+    let _binary = EnvGuard::set("RMUX_SDK_DAEMON_BINARY", fake_rmux.as_os_str());
 
     let socket = root.path().join("daemon.sock");
     let rmux = Rmux::builder().unix_socket(&socket).build();
@@ -47,7 +46,7 @@ async fn cmd_applies_the_facade_operation_timeout_to_the_child_tree() {
     let root = TestRoot::new("sdk-cmd-timeout");
     let fake_rmux = root.path().join("fake-rmux.sh");
     write_fake_rmux(&fake_rmux);
-    let _binary = EnvGuard::set(SDK_DAEMON_BINARY_ENV, fake_rmux.as_os_str());
+    let _binary = EnvGuard::set("RMUX_SDK_DAEMON_BINARY", fake_rmux.as_os_str());
 
     let socket = root.path().join("daemon.sock");
     let rmux = Rmux::builder()

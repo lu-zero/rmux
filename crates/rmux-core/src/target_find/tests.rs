@@ -254,6 +254,46 @@ fn resolves_window_names_prefix_patterns_offsets_and_tokens() {
 }
 
 #[test]
+fn window_index_flag_resolves_existing_names_in_both_stores() {
+    let standalone = populated_store();
+    let mut managed = crate::ManagedSessionStore::new();
+    let alpha = session_name("alpha");
+    let size = TerminalSize { cols: 80, rows: 24 };
+    managed.create_session(alpha.clone(), size).unwrap();
+    for (index, name) in [(1, "editor"), (2, "logs")] {
+        let _ = managed
+            .insert_window_with_initial_pane(&alpha, index, size)
+            .unwrap();
+        managed
+            .rename_window(
+                &WindowTarget::with_window(alpha.clone(), index),
+                name.to_owned(),
+            )
+            .unwrap();
+    }
+    managed
+        .select_window(&WindowTarget::with_window(alpha.clone(), 2))
+        .unwrap();
+
+    let results = [
+        standalone.resolve_unresolved_target(
+            &UnresolvedTarget::new("alpha:editor"),
+            TargetFindType::Window,
+            TargetFindFlags::WINDOW_INDEX,
+            &current(),
+        ),
+        managed.resolve_unresolved_target(
+            &UnresolvedTarget::new("alpha:editor"),
+            TargetFindType::Window,
+            TargetFindFlags::WINDOW_INDEX,
+            &current(),
+        ),
+    ];
+    let expected = Ok(Target::Window(WindowTarget::with_window(alpha, 1)));
+    assert_eq!(results, [expected.clone(), expected]);
+}
+
+#[test]
 fn window_index_flag_allows_nonexistent_window_targets() {
     let store = populated_store();
 
